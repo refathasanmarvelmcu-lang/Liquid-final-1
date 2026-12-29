@@ -29,7 +29,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -57,6 +59,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -264,7 +267,7 @@ class MainActivity : ComponentActivity() {
     private var maxSteer by mutableIntStateOf(60)
     private var wheelLock by mutableIntStateOf(135)
     private var dim by mutableIntStateOf(0)
-    private var glassPct by mutableIntStateOf(18)
+    private var glassPct by mutableIntStateOf(45)
     private var autoOff by mutableStateOf(false)
     private var wallVersion by mutableIntStateOf(0)
     private var showSettings by mutableStateOf(false)
@@ -319,7 +322,7 @@ class MainActivity : ComponentActivity() {
         maxSteer = prefs.getInt("maxS", 60).coerceIn(10, 60)
         wheelLock = prefs.getInt("lock", 135).coerceIn(60, 180)
         dim = prefs.getInt("dim2", 0).coerceIn(0, 80)
-        glassPct = prefs.getInt("glass", 18).coerceIn(5, 40)
+        glassPct = prefs.getInt("glass2", 45).coerceIn(0, 100)
         autoOff = prefs.getBoolean("autoOff", false)
 
         askPermissions()
@@ -357,22 +360,33 @@ class MainActivity : ComponentActivity() {
             }
 
             MaterialTheme(colorScheme = darkColorScheme()) {
-                CompositionLocalProvider(LocalGlass provides glassPct / 100f) {
+                CompositionLocalProvider(LocalGlass provides glassPct * 0.004f) {
                     Box(Modifier.fillMaxSize().background(Color(0xFF06101F))) {
-                        // original wallpaper, no blur
-                        val w = wall
-                        if (w != null) {
-                            Image(
-                                bitmap = w,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            DefaultWallpaper()
-                        }
-                        if (dim > 0) {
-                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim / 100f)))
+                        // wallpaper: blurs softly while Settings / device picker is open
+                        val blurDp by animateDpAsState(
+                            targetValue = if (showSettings || showPicker) 16.dp else 0.dp,
+                            animationSpec = tween(350),
+                            label = "wallBlur"
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .then(if (blurDp > 0.dp) Modifier.blur(blurDp) else Modifier)
+                        ) {
+                            val w = wall
+                            if (w != null) {
+                                Image(
+                                    bitmap = w,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                DefaultWallpaper()
+                            }
+                            if (dim > 0) {
+                                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim / 100f)))
+                            }
                         }
 
                         val devs = paired.map { Dev(it.name ?: it.address, it.address) }
@@ -439,8 +453,8 @@ class MainActivity : ComponentActivity() {
                                     prefs.edit().putInt("dim2", dim).apply()
                                 },
                                 onGlass = { v ->
-                                    glassPct = v.coerceIn(5, 40)
-                                    prefs.edit().putInt("glass", glassPct).apply()
+                                    glassPct = v.coerceIn(0, 100)
+                                    prefs.edit().putInt("glass2", glassPct).apply()
                                 },
                                 onOpenPicker = { openPicker() },
                                 onPickWallpaper = { pickImage.launch("image/*") },
@@ -1119,8 +1133,8 @@ fun SettingsOverlay(
                 )
                 SettingStep(
                     "Glass strength",
-                    "Higher = more frosted, lower = clearer",
-                    glass, 5, 40, "%", onGlass
+                    "0 = fully clear glass, 100 = most frosted",
+                    glass, 0, 100, "%", onGlass
                 )
                 Column(Modifier.fillMaxWidth().card().padding(14.dp)) {
                     Text("Wallpaper", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
